@@ -136,6 +136,20 @@ def list_cameras():
         return []
 
 
+_MP = None  # mediapipe module, or False if it is not installed
+
+
+def _mediapipe():
+    global _MP
+    if _MP is None:
+        try:
+            import mediapipe as mp
+            _MP = mp
+        except ImportError:
+            _MP = False
+    return _MP
+
+
 class Pipeline:
     def __init__(self, settings: Settings):
         self.s = settings
@@ -297,8 +311,10 @@ class Pipeline:
 
     # Runs on the face worker thread. Input: small RGB frame. Output: relative box or False.
     def _detect_face(self, rgb):
+        mp = _mediapipe()
+        if not mp:  # mediapipe not installed: auto-frame stays centred
+            return False
         if self._face is None:
-            import mediapipe as mp
             self._face = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
         res = self._face.process(rgb)
         if not res.detections:
@@ -351,8 +367,10 @@ class Pipeline:
 
     # Runs on the segmentation worker thread. Input: 640x360 RGB. Output: soft mask, 360x640 float32.
     def _infer_mask(self, rgb):
+        mp = _mediapipe()
+        if not mp:  # mediapipe not installed: no mask, so no blur or replacement
+            return None
         if self._seg is None:
-            import mediapipe as mp
             self._seg = mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=1)
         m = self._seg.process(rgb).segmentation_mask.astype(np.float32)
         if self._mask is None or self._mask.shape != m.shape:
